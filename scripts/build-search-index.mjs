@@ -190,9 +190,11 @@ export function buildSearchIndex({
     relativePath,
     file: path.join(sourceDir, relativePath)
   }));
+  const localPaths = new Set(sources.map(source => source.relativePath));
   if (fs.existsSync(r2ManifestPath)) {
     const manifest = JSON.parse(fs.readFileSync(r2ManifestPath, "utf8"));
     for (const item of manifest.files || []) {
+      if (localPaths.has(item.path)) continue;
       const url = `${new URL(publicOrigin).origin}/files/${item.path.split("/").map(encodeURIComponent).join("/")}`;
       const temporary = path.join(os.tmpdir(), `hoa-r2-${item.sha256}${path.extname(item.path)}`);
       if (!fs.existsSync(temporary) && !cache.files[item.path]?.text) {

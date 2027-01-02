@@ -4,14 +4,14 @@ import { pathToFileURL } from "node:url";
 import { buildSearchIndex } from "./build-search-index.mjs";
 import { buildSearchAssets } from "./build-search-assets.mjs";
 
-export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
 const DEFAULT_R2_BASE = "https://data.westminsterhoa.com";
 
 export function buildFilesManifest({
   sourceDir = "shared-files", siteDir = "dist", r2ManifestPath = "r2-files.json",
   driveMetadataPath = "drive-metadata.json",
   publicOrigin = process.env.DATA_ROOM_ORIGIN || DEFAULT_R2_BASE,
-  searchCachePath
+  searchCachePath,
+  allowLocalAssets = process.env.DATA_ROOM_ALLOW_LOCAL_ASSETS === "1"
 } = {}) {
   const origin = new URL(publicOrigin).origin;
   const hasSource = fs.existsSync(sourceDir);
@@ -19,7 +19,23 @@ export function buildFilesManifest({
     throw new Error(`Missing document directory: ${sourceDir}. Run the initial Drive sync first.`);
   }
   const manifest = Object.create(null);
+  const r2ByPath = new Map();
   const copies = [];
+  if (fs.existsSync(r2ManifestPath)) {
+    const r2Manifest = JSON.parse(fs.readFileSync(r2ManifestPath, "utf8"));
+    if (!r2Manifest || !Array.isArray(r2Manifest.files)) throw new Error("Invalid R2 document manifest.");
+    for (const file of r2Manifest.files) {
+      if (!file || typeof file.path !== "string" || file.path.includes("\\") ||
+          file.path.split("/").some(segment => !segment || segment.startsWith(".")) ||
+          !Number.isSafeInteger(file.size) || file.size <= 0 ||
+          !/^[a-f0-9]{64}$/.test(file.sha256) ||
+          (file.objectKey != null && file.objectKey !== `files/${file.sha256}/${file.path}`)) {
+        throw new Error("Invalid R2 document metadata.");
+      }
+      if (r2ByPath.has(file.path)) throw new Error(`Duplicate R2 document: ${file.path}`);
+      r2ByPath.set(file.path, file);
+    }
+  }
   let driveMetadata = Object.create(null);
   if (fs.existsSync(driveMetadataPath)) {
     driveMetadata = JSON.parse(fs.readFileSync(driveMetadataPath, "utf8"));
@@ -45,20 +61,28 @@ export function buildFilesManifest({
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
         const { size } = fs.statSync(fullSrc);
-        if (size > MAX_ASSET_BYTES) {
-          throw new Error(`${relPath} is ${size} bytes, exceeding the 25 MiB asset limit. Move it to R2 before publishing.`);
+        const r2File = r2ByPath.get(relPath);
+        if (r2File) {
+          if (r2File.size !== size) {
+            throw new Error(`R2 metadata size mismatch for ${relPath}. Run the R2 sync again.`);
+          }
+        } else {
+          if (!allowLocalAssets) {
+            throw new Error(`${relPath} is not present in the R2 document manifest. Run the R2 sync before publishing.`);
+          }
+          const publicUrl = `${origin}/files/${relPath.split("/").map(encodeURIComponent).join("/")}`;
+          items.push({
+            name: entry.name,
+            type: "file",
+            path: relPath,
+            ext: ext.slice(1) || "file",
+            size,
+            url: publicUrl,
+            external: false
+          });
+          copies.push({ fullSrc, relPath });
         }
-        const publicUrl = `${origin}/files/${relPath.split("/").map(encodeURIComponent).join("/")}`;
-        items.push({
-          name: entry.name,
-          type: "file",
-          path: relPath,
-          ext: ext.slice(1) || "file",
-          size,
-          url: publicUrl,
-          external: false
-        });
-        copies.push({ fullSrc, relPath });
+        // R2 entries are added below; local files remain only for indexing during sync.
       }
     }
     manifest[currentRelPath] = items;
@@ -80,24 +104,11 @@ export function buildFilesManifest({
     manifest[folder] = [];
   }
 
-  if (fs.existsSync(r2ManifestPath)) {
-    const r2Manifest = JSON.parse(fs.readFileSync(r2ManifestPath, "utf8"));
-    if (!r2Manifest || !Array.isArray(r2Manifest.files)) throw new Error("Invalid R2 document manifest.");
-    for (const file of r2Manifest.files) {
-      if (!file || typeof file.path !== "string" || file.path.includes("\\") ||
-          file.path.split("/").some(segment => !segment || segment.startsWith(".")) ||
-          !Number.isSafeInteger(file.size) || file.size <= MAX_ASSET_BYTES ||
-          !/^[a-f0-9]{64}$/.test(file.sha256) ||
-          (file.objectKey != null && file.objectKey !== `files/${file.sha256}/${file.path}`)) {
-        throw new Error("Invalid oversized document metadata in the R2 manifest.");
-      }
+  for (const file of r2ByPath.values()) {
       const parts = file.path.split("/");
       const name = parts.pop();
       const folder = parts.join("/");
       ensureFolder(folder);
-      if (manifest[folder].some(item => item.name === name)) {
-        throw new Error(`Duplicate local/R2 document: ${file.path}`);
-      }
       manifest[folder].push({
         name,
         type: "file",
@@ -107,7 +118,6 @@ export function buildFilesManifest({
         external: true,
         url: `${origin}/files/${file.path.split("/").map(encodeURIComponent).join("/")}`
       });
-    }
   }
   for (const items of Object.values(manifest)) {
     for (const item of items) {

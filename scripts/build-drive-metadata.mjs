@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { MAX_ASSET_BYTES } from "./build-files-manifest.mjs";
+
+export const MAX_TIFF_BYTES = 25 * 1024 * 1024;
 
 export function buildDriveMetadata(entries) {
   if (!Array.isArray(entries)) throw new Error("Expected an rclone lsjson listing.");
@@ -12,7 +13,7 @@ export function buildDriveMetadata(entries) {
       throw new Error("Invalid path in Drive metadata.");
     }
     if (entry.Path.split("/").some(part => part.startsWith(".") || part === "Thumbs.db")) continue;
-    if (!entry.IsDir && /\.tiff?$/i.test(entry.Path) && entry.Size > MAX_ASSET_BYTES) continue;
+    if (!entry.IsDir && /\.tiff?$/i.test(entry.Path) && entry.Size > MAX_TIFF_BYTES) continue;
     if (typeof entry.ModTime !== "string" || !Number.isFinite(Date.parse(entry.ModTime))) {
       throw new Error(`Invalid Drive modification time: ${entry.Path}`);
     }

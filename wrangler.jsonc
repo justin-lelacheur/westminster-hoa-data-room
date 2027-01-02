@@ -3,7 +3,7 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-27",
   "build": {
-    "command": "node scripts/build.mjs"
+    "command": "DATA_ROOM_ALLOW_LOCAL_ASSETS=1 node scripts/build.mjs"
   },
   "assets": {
     "directory": "./dist",
@@ -18,6 +18,14 @@
       "bucket_name": "westminster-hoa-data"
     }
   ],
+  "previews": {
+    "r2_buckets": [
+      {
+        "binding": "ARCHIVE",
+        "bucket_name": "westminster-hoa-data-staging"
+      }
+    ]
+  },
   "routes": [
     {
       "pattern": "data.westminsterhoa.com/*",
