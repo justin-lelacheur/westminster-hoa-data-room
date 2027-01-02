@@ -1,9 +1,10 @@
 # westminster-hoa-data-room
 
-Public document mirror for the Westminster at Crabapple HOA portal.
+Public document index for the Westminster at Crabapple HOA portal.
 Only put documents approved for **public distribution** in the source Drive
-folder. Files and their Git history are public; this is not the resident
-directory or an archive for confidential board records.
+folder. Document binaries are public R2 objects; their paths and metadata are
+tracked in Git. This is not the resident directory or an archive for
+confidential board records.
 
 ## Google Drive sync
 
@@ -26,13 +27,13 @@ Also set the Actions repository variable `R2_ENDPOINT` to the S3 API endpoint
 shown in your Cloudflare R2 overview (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`).
 Do not put credentials in source files or commit them.
 
-The mirror lives exclusively in `shared-files/`. Do not edit that directory
-manually: Drive deletions and changes replace it on the next sync. Git metadata,
-this README, and workflows remain outside the mirror. Desktop metadata is
-excluded. TIFFs (`.tif` and `.tiff`, case-insensitive) up to **25 MiB
-(26,214,400 bytes)** are synced to GitHub and published as ordinary Worker assets
-in their original folders. Larger TIFFs are not downloaded or automatically
-uploaded to R2; their manual upload remains separate.
+During each sync, the temporary Drive mirror lives in `shared-files/`. Do not
+edit that directory manually: Drive deletions and changes replace it on the next
+sync, and the workflow removes it after R2 upload and index generation. Git
+retains metadata and configuration, never document binaries. Desktop metadata
+is excluded. TIFFs (`.tif` and `.tiff`, case-insensitive) up to **25 MiB
+(26,214,400 bytes)** are mirrored and included in R2. Oversized TIFFs remain
+excluded by the Drive sync and must be handled separately.
 
 The general mirror first removes old TIFF copies, then a size-filtered copy
 restores eligible TIFFs. This also removes deleted, renamed, moved, or newly
@@ -40,10 +41,9 @@ oversized TIFFs from the next published archive. Eligible TIFFs are recopied on
 each sync. Their original bytes are preserved; browsers without TIFF support
 show the existing download fallback rather than an inline preview.
 
-Other documents larger than 25 MiB are uploaded
-to R2 before the commit, then removed from the GitHub working copy and replaced
-by their entries in `r2-files.json`. This also keeps future large documents below
-GitHub's per-file limit. Existing historical Git commits are not rewritten.
+Every other document, regardless of size, is uploaded to R2 before the commit
+and represented in `r2-files.json`. Existing historical Git commits are not
+rewritten.
 
 Export preference is `xlsx,pptx,pdf`: rclone chooses the first supported format,
 so Sheets become XLSX, Slides become PPTX, and Docs become PDF. Putting PDF
@@ -70,15 +70,16 @@ npm test
 npm run check
 ```
 
-The build produces `dist/files/`, `dist/files_manifest.json`, extracted search
-records, compact query shards, per-chunk JSON, and `r2-files.json`. File URLs
+The build produces `dist/files_manifest.json`, extracted search records, compact
+query shards, per-chunk JSON, and `r2-files.json`; it does not bundle document
+binaries into `dist/files/`. File URLs
 use `https://data.westminsterhoa.com/files/<encoded-relative-path>`. Native
 PDF/Office text is extracted and image-only documents are OCRed. Missing input,
-symlinks, invalid R2 metadata, duplicate paths, and unprocessed files over
-25 MiB fail the build.
+symlinks, invalid R2 metadata, duplicate paths, or local mirror files missing
+from the R2 manifest fail the build.
 
-Static assets serve ordinary files and indexes. The Worker streams missing
-assets from the existing `westminster-hoa-data` R2 binding, preserving byte
+Static assets serve the UI and indexes. The Worker streams every document from
+the existing `westminster-hoa-data` R2 binding, preserving byte
 ranges, conditional reads, HEAD requests, and existing root plat-map paths.
 The `/download/` prefix adds attachment headers without changing inline preview
 URLs. Browser reads use public CORS; no credentials are required or permitted
@@ -109,7 +110,7 @@ this workflow is active.
    configuration. The checked-in Worker **route** `data.westminsterhoa.com/*`
    runs in front of it; do not replace it with a competing Worker custom domain.
    Bind `ARCHIVE` to the existing bucket, without creating or deleting objects.
-3. Verify the public manifest, ordinary file, oversized R2 file, CORS, range,
+3. Verify the public manifest, a small R2 file, a large R2 file, CORS, range,
    download endpoint before deploying the portal's runtime-consumer changes.
 4. Run the Drive workflow manually and verify that it starts the reviewed
    release workflow when document content changes. A manual sync also verifies
@@ -119,9 +120,9 @@ Removing the new Worker route restores direct R2-domain delivery if a route
 rollback is needed. Do not remove the bucket custom domain or existing objects.
 Keep the prior portal deployment available until archive verification completes.
 
-### Automatic oversized-file uploads
+### Automatic R2 document uploads
 
-[sync-r2.mjs](scripts/sync-r2.mjs) uploads mirrored files larger than exactly 25 MiB to
+[sync-r2.mjs](scripts/sync-r2.mjs) uploads every mirrored document to
 `westminster-hoa-data/files/<sha256>/<original-relative-path>`. The metadata records their
 path, byte size, SHA-256 digest, and immutable object key; no document content or credentials go into
 that metadata. Uploads must all succeed before metadata and document deletions
@@ -130,11 +131,9 @@ Oversized TIFFs are excluded before this step and remain manually managed.
 
 Uploads use immutable content-addressed keys. A changed file gets a new R2 key,
 and the stable public manifest switches only after the reviewed Worker release.
-Files removed from Drive
-disappear from the next manifest. Old R2 objects are not automatically deleted,
-so a sync cannot remove the manually maintained TIFFs or other bucket assets.
-Review obsolete objects and storage usage periodically to stay within the free
-tier.
+Files removed from Drive disappear from the next manifest and their tracked R2
+objects are deleted. Manually managed objects outside `r2-files.json` are not
+touched. Review storage usage periodically to stay within R2's 10 GB free tier.
 
 ## Public search extraction
 
