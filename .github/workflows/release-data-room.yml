@@ -34,11 +34,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx wrangler@4.177.0 deploy --dry-run --config wrangler.jsonc
-        env:
-          DATA_ROOM_ALLOW_LOCAL_ASSETS: "1"
       - run: npx wrangler@4.177.0 deploy --dry-run --config wrangler.staging.jsonc
-        env:
-          DATA_ROOM_ALLOW_LOCAL_ASSETS: "1"
 
   stage:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.source == 'manual'

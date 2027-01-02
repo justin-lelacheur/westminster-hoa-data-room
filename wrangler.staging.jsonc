@@ -3,7 +3,7 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-27",
   "build": {
-    "command": "DATA_ROOM_ALLOW_LOCAL_ASSETS=1 node scripts/build.mjs"
+    "command": "node scripts/build.mjs"
   },
   "assets": {
     "directory": "./dist",
