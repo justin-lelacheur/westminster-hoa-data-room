@@ -27,11 +27,11 @@ Also set the Actions repository variable `R2_ENDPOINT` to the S3 API endpoint
 shown in your Cloudflare R2 overview (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`).
 Do not put credentials in source files or commit them.
 
-During each sync, the temporary Drive mirror lives in `shared-files/`. Do not
-edit that directory manually: Drive deletions and changes replace it on the next
-sync, and the workflow removes it after R2 upload and index generation. Git
-retains metadata and configuration, never document binaries. Desktop metadata
-is excluded. TIFFs (`.tif` and `.tiff`, case-insensitive) up to **25 MiB
+The Drive mirror lives in `shared-files/`. Do not edit that directory manually:
+Drive deletions and changes replace it on the next sync. Git retains this
+versioned source mirror plus metadata/configuration, while the Worker keeps
+document binaries out of its deployed assets. Desktop metadata is excluded.
+TIFFs (`.tif` and `.tiff`, case-insensitive) up to **25 MiB
 (26,214,400 bytes)** are mirrored and included in R2. Oversized TIFFs remain
 excluded by the Drive sync and must be handled separately.
 

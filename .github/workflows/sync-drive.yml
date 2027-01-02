@@ -88,9 +88,6 @@ jobs:
       - name: Validate the independent archive build
         run: node scripts/build.mjs
 
-      - name: Remove temporary Drive mirror
-        run: node scripts/clear-source-mirror.mjs
-
       - name: Commit synced files
         id: commit
         env:
