@@ -4,11 +4,9 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
-
 function uploadFile(file, sourceDir) {
   for (const name of ["RCLONE_CONFIG_R2_ACCESS_KEY_ID", "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY", "RCLONE_CONFIG_R2_ENDPOINT"]) {
-    if (!process.env[name]) throw new Error(`Missing ${name}; configure the R2 upload credentials before syncing oversized documents.`);
+    if (!process.env[name]) throw new Error(`Missing ${name}; configure the R2 upload credentials before syncing documents.`);
   }
   execFileSync("rclone", [
     "copyto", path.join(sourceDir, file.path), `r2:westminster-hoa-data/${file.objectKey}`,
@@ -17,7 +15,27 @@ function uploadFile(file, sourceDir) {
   ], { stdio: "inherit" });
 }
 
-export async function syncR2({ sourceDir = "shared-files", manifestPath = "r2-files.json", upload = uploadFile } = {}) {
+function removeFile(file) {
+  execFileSync("rclone", [
+    "deletefile", `r2:westminster-hoa-data/${file.objectKey}`,
+    "--s3-no-check-bucket"
+  ], { stdio: "inherit" });
+}
+
+function previousFiles(manifestPath) {
+  if (!fs.existsSync(manifestPath)) return [];
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  if (!manifest || !Array.isArray(manifest.files)) throw new Error("Invalid R2 document manifest.");
+  return manifest.files;
+}
+
+export async function syncR2({
+  sourceDir = "shared-files",
+  manifestPath = "r2-files.json",
+  upload = uploadFile,
+  remove = removeFile
+} = {}) {
+  const previous = previousFiles(manifestPath);
   const files = [];
   async function scan(relative = "") {
     for (const entry of fs.readdirSync(path.join(sourceDir, relative), { withFileTypes: true })) {
@@ -29,7 +47,6 @@ export async function syncR2({ sourceDir = "shared-files", manifestPath = "r2-fi
         await scan(filePath);
       } else if (entry.isFile()) {
         const { size } = fs.statSync(fullPath);
-        if (size <= MAX_ASSET_BYTES) continue;
         const hash = createHash("sha256");
         for await (const chunk of fs.createReadStream(fullPath)) hash.update(chunk);
         const sha256 = hash.digest("hex");
@@ -39,10 +56,17 @@ export async function syncR2({ sourceDir = "shared-files", manifestPath = "r2-fi
   }
   await scan();
   files.sort((a, b) => a.path.localeCompare(b.path));
-  for (const file of files) await upload(file, sourceDir);
+  const previousByPath = new Map(previous.map(file => [file.path, file]));
+  for (const file of files) {
+    if (previousByPath.get(file.path)?.objectKey === file.objectKey) continue;
+    await upload(file, sourceDir);
+  }
+  const retainedKeys = new Set(files.map(file => file.objectKey));
+  for (const file of previous) {
+    if (file && !retainedKeys.has(file.objectKey)) await remove(file);
+  }
   fs.writeFileSync(manifestPath, JSON.stringify({ files }, null, 2) + "\n");
-  for (const file of files) fs.unlinkSync(path.join(sourceDir, file.path));
-  console.log(`Uploaded ${files.length} oversized documents to R2; published their metadata for the portal.`);
+  console.log(`Synchronized ${files.length} documents to R2; published their metadata for the portal.`);
   return files;
 }
 
